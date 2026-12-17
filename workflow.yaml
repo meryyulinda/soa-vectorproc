@@ -1,0 +1,37 @@
+# SetupComputation workflow - upper pool of slide 82 ("Interacting workflows").
+# Executed by soa/engine.py; each state runs the activity of the same name in soa/setup_service.py.
+# Outcomes marked (ext) are extra branches not drawn on the slide; they route real-world
+# failures (expired offer, lost provider) into the slide's existing Restart loop.
+name: SetupComputation
+start: request_processor
+states:
+  request_processor:            # <-> VectorProcService: Check Availability
+    label: Request processor
+    next: {ok: setup_job_parameters, no_processor: restart}
+
+  setup_job_parameters:         # -> VectorProcService: Allocate resources
+    label: Setup job parameters
+    compensate: release_resources          # saga: undo the allocation if we later restart/fail
+    next: {ok: download_data, rejected: restart}                # rejected (ext)
+
+  download_data:                # <-> VectorProcService: Initialise
+    label: Download data
+    next: {ok: start_computation, fail: restart}
+
+  start_computation:            # -> VectorProcService: Compute
+    label: Start computation
+    next: {ok: store_results, rejected: restart}                # rejected (ext)
+
+  store_results:                # <- VectorProcService: Return results
+    label: Store results
+    next: {ok: report_completion, lost: restart}                # lost (ext)
+
+  report_completion:
+    label: Report completion
+    end: true
+
+  restart:
+    label: Restart
+    rollback: true                         # release anything allocated so far
+    max_visits: 6                          # the slide loops forever; we bound it
+    next: {ok: request_processor}
